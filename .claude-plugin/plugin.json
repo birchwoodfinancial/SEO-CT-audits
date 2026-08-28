@@ -1,0 +1,10 @@
+{
+  "name": "seo",
+  "version": "0.1.0",
+  "description": "Claude SEO: full-site audits, technical SEO, content E-E-A-T, schema markup, GEO/AI-search optimization, local SEO, backlinks, and more via /seo commands.",
+  "author": {
+    "name": "Owen O'Shea"
+  },
+  "homepage": "https://github.com/owenoshea/SEO-CT-audits",
+  "license": "MIT"
+}
