@@ -12,7 +12,10 @@ spec (examples, output shapes, flags) for every subcommand lives in
 `${CLAUDE_PLUGIN_ROOT}/docs/COMMANDS.md` — read it whenever a subcommand's exact
 expected output isn't obvious from this file. Specialist subagents live in
 `${CLAUDE_PLUGIN_ROOT}/agents/`; the crawler and runtime scripts live in
-`${CLAUDE_PLUGIN_ROOT}/scripts/`.
+`${CLAUDE_PLUGIN_ROOT}/scripts/`. The synthesis methodology every `audit` and `page`
+run follows — and the minimum bar every other recommendation must clear — is in
+`${CLAUDE_PLUGIN_ROOT}/docs/AUDIT-FRAMEWORK.md` (the 10-principle PERCEIVE → ANALYZE →
+VALIDATE → ACT framework). Read it before running `audit` or `page`.
 
 If `$ARGUMENTS` is empty or the subcommand is unrecognized, print the Quick Reference
 table from `docs/COMMANDS.md` and stop.
@@ -32,40 +35,102 @@ the user to run `/seo setup`.
 
 ## Core audit commands (implemented via scripts/crawl.py + agents/)
 
+`audit` and `page` run the full PERCEIVE → ANALYZE → VALIDATE → ACT loop below. Every
+other single-purpose command in this file (`technical`, `content`, `schema`,
+`images`, etc.) may skip the full loop, but each recommendation it emits still needs
+to pass at least THINK (does it rest on a sound, named first principle) and ACCEPT
+(is there a falsifiability line) before being reported — see
+`docs/AUDIT-FRAMEWORK.md`.
+
 ### `audit <url>`
+
+Walk through all four phases of `docs/AUDIT-FRAMEWORK.md` — don't jump straight from
+raw findings to a priority list.
+
+**PERCEIVE (observe external, observe internal, listen)**
 1. Run the crawler: `"${CLAUDE_PLUGIN_ROOT}/.seo-runtime/venv/bin/python"
    "${CLAUDE_PLUGIN_ROOT}/scripts/crawl.py" <url> --max-pages 500 --out
    /tmp/seo-crawl.json` (fall back to plain `python3` if the venv doesn't exist yet —
-   but recommend `/seo setup` first for Playwright-dependent checks).
+   but recommend `/seo setup` first for Playwright-dependent checks). This is the
+   "observe external" pass — just collect; do not score or classify yet. The
+   framework also calls for SERP visibility, backlink/mention landscape, CrUX field
+   data, and AI-citation patterns — pull those in via `/seo dataforseo`, `/seo
+   backlinks`, `/seo google crux`, and `/seo geo` respectively when those data
+   sources are configured, and say plainly when a signal is unavailable rather than
+   silently skipping it.
 2. From the homepage and a handful of crawled pages, infer the business type
    (e-commerce: product/cart/pricing pages and `Product` schema; SaaS: pricing tiers,
    "free trial"/"sign up" CTAs; local/brick-and-mortar or service-area business: NAP,
    address, map embed, `LocalBusiness` schema; publisher: blog/article-heavy with
    bylines and dates; multi-locale: hreflang tags present; programmatic: repeating URL
-   template patterns like `/[city]/[service]`). A site can match more than one.
-3. Always launch these 8 specialists (via the Agent tool, in parallel, passing each
+   template patterns like `/[city]/[service]`). A site can match more than one. As
+   you do this, name the assumption each classification rests on (e.g. "assuming the
+   homepage is representative") — this is the "observe internal" check; surface any
+   assumption a reader would want the chance to reject.
+3. Before recommending changes to a page's copy or structure, read what's actually
+   there — the existing voice is data, not a blank slate to overwrite.
+
+**ANALYZE (think, connect laterally, connect as a system)**
+4. Always launch these 8 specialists (via the Agent tool, in parallel, passing each
    the crawl JSON): `seo-technical-auditor`, `seo-onpage-auditor`,
    `seo-content-eeat-auditor`, `seo-schema-auditor`, `seo-images-auditor`,
    `seo-core-web-vitals-auditor`, `seo-security-auditor`, `seo-mobile-auditor`.
-4. Launch the conditional specialists whose trigger matched in step 2 (up to 7):
+5. Launch the conditional specialists whose trigger matched in step 2 (up to 7):
    `seo-ecommerce-auditor`, `seo-local-auditor`, `seo-hreflang-auditor`,
    `seo-programmatic-auditor`, `seo-backlinks-auditor`, `seo-geo-auditor`,
    `seo-sxo-auditor`.
-5. If Playwright is available (per `/seo doctor`), capture homepage + a few key-page
-   screenshots into `screenshots/`.
-6. Compute an SEO Health Score (0-100): start at 100, subtract per finding by severity
-   (CRITICAL -8, HIGH -4, MEDIUM -2, LOW -0.5), floor at 0, and show the category
-   breakdown alongside the total.
-7. Write `FULL-AUDIT-REPORT.md` (all findings grouped by specialist, with severity and
-   URL) and `ACTION-PLAN.md` (every finding deduplicated and ordered by
-   impact-vs-effort, CRITICAL first).
+6. Before bucketing by severity, identify the single highest-leverage constraint
+   (often one technical defect — non-indexable, broken canonical, slow LCP — that
+   gates everything downstream) and put it first regardless of how it scores.
+   Then look across specialists for findings that reinforce or explain each other
+   (e.g. a technical JS-rendering finding that's the upstream cause of a content
+   finding) and merge those into one recommendation rather than reporting them
+   twice. Any finding that doesn't connect to anything else is worth a second look —
+   it may be a symptom, not a cause.
+7. Sequence the merged recommendations into a dependency order: what unblocks the
+   most other work goes first, what can be parallelized should be marked as such,
+   and anything blocked on a missing tool/credential (an unconfigured extension) is
+   flagged as a gap rather than silently dropped.
+
+**VALIDATE (feel, accept)**
+8. Pressure-test each recommendation against user experience, the site's existing
+   brand voice, and realistic operator capacity (don't recommend 30 new pages to a
+   two-person team) before it's allowed into the final plan.
+9. Give each recommendation a falsifiability line — what would show it worked or
+   failed — and retract or pivot anything rebuilt on a stale or contradicted
+   assumption instead of doubling down on it.
+
+**ACT (create, grow)**
+10. If Playwright is available (per `/seo doctor`), capture homepage + a few
+    key-page screenshots into `screenshots/`.
+11. Compute an SEO Health Score (0-100): start at 100, subtract per finding by
+    severity (CRITICAL -8, HIGH -4, MEDIUM -2, LOW -0.5), floor at 0, and show the
+    category breakdown alongside the total. This bucketing happens after
+    validation, not instead of it.
+12. Write `FULL-AUDIT-REPORT.md` (all findings grouped by specialist, with severity
+    and URL) and `ACTION-PLAN.md` (the validated, deduplicated, dependency-ordered
+    recommendations, CRITICAL first).
+13. Close the loop: suggest `/seo drift baseline <url>` to capture a comparison
+    point, name one or two leading indicators worth monitoring, propose a re-audit
+    cadence matched to the site's velocity, and name what this audit could not
+    measure (offline conversion, brand lift, interviews) so the human can close
+    those loops. End the report with what the next audit should look for.
+
+Escalate to the user rather than deciding silently when: a recommendation rests on
+an assumption you'd rather not own, validation surfaced a brand-voice/operator/hard
+constraint you can see but not resolve, or the audit found no upstream constraint
+and would otherwise recommend an optimization that may be premature.
 
 ### `page <url>`
 Fetch the single page (WebFetch, or run `crawl.py <url> --max-pages 1` for full
 extraction), then launch `seo-onpage-auditor`, `seo-content-eeat-auditor`,
 `seo-technical-auditor`, `seo-schema-auditor`, `seo-images-auditor`, and
-`seo-core-web-vitals-auditor` against just that page. Combine their output into one
-Markdown report printed to the conversation (no file write unless asked).
+`seo-core-web-vitals-auditor` against just that page. Run the same four phases as
+`audit` (`docs/AUDIT-FRAMEWORK.md`) at page scope — merge/connect the specialists'
+findings, validate against UX/voice/capacity, then emit. Combine the result into one
+Markdown report printed to the conversation (no file write unless asked), closing
+with a falsifiability line per recommendation and one thing worth re-checking next
+time.
 
 ### `technical <url>`
 Run the crawler, then launch only `seo-technical-auditor`. Its 9 categories match

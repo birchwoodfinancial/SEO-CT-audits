@@ -28,6 +28,8 @@ extensions/<name>/install.sh Per-extension setup for paid/keyed data sources
                               (DataForSEO, Ahrefs, Bing Webmaster, Profound, SE Ranking,
                               Firecrawl, Gemini image-gen) plus Unlighthouse (no key needed)
 docs/COMMANDS.md              Canonical command spec
+docs/AUDIT-FRAMEWORK.md       The 10-principle PERCEIVE/ANALYZE/VALIDATE/ACT
+                               synthesis methodology /seo audit and /seo page follow
 ```
 
 ## Status
